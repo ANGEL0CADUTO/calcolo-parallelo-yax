@@ -1,0 +1,47 @@
+\section{Kernel locali sulla GPU}\label{sec:gpu}
+
+La specifica ammette OpenMP o CUDA per il calcolo locale. Il nucleo consegnato è quello OpenMP; la GPU è uno studio aggiuntivo, costruito dietro la stessa interfaccia dei kernel CPU e compilato solo con \code{make CUDA=1}. Il modello roofline vale anche qui: con 404 GB/s e 310 \gflops{} misurati, la scheda è limitata dalla memoria fino a $k = 4\cdot310/404 \approx 3$ e dal calcolo oltre. Il suo limite di memoria a $k=3$, 303 \gflops, è più di cinque volte quello della CPU; il suo picco in doppia precisione è meno della metà.
+
+\paragraph{Trasferimenti.} Il \code{prepare} copia $A$ sulla scheda una volta, fuori dal tempo. A ogni invocazione \code{run} copia $X$ sulla scheda e riporta $Y$: queste copie sono misurate a parte con un timer proprio e tolte dal tempo principale, come chiede la specifica. La sezione~\ref{sec:gpu-risultati} riporta anche il rapporto con la CPU che si avrebbe includendole.
+
+\subsection{Tre varianti}
+
+\begin{itemize}
+  \item \textbf{G1}: un thread per riga di $Y$, $A$ per righe come sulla CPU. Thread vicini leggono elementi di $A$ distanti $N$ posizioni: ogni accesso alla memoria della scheda serve un solo thread.
+  \item \textbf{G2}: gli stessi cicli con una copia di $A$ per colonne. Thread vicini leggono valori vicini, e un accesso serve 32 thread di un warp (\emph{coalescenza}).
+  \item \textbf{G3}: $A$ per colonne; $X$ caricato in memoria condivisa a blocchi di 128 righe, letto da tutti i thread del blocco; fino a 32 accumulatori per thread nei registri, una passata per ogni gruppo di 32 colonne di $Y$.
+\end{itemize}
+
+\begin{lstlisting}
+// G3: thread i, gruppo di colonne di Y [t0, t0+W), W ≤ 32
+s[0..W) ← 0
+per ogni blocco di 128 colonne di A:
+    il blocco di thread copia X[blocco, t0..t0+W) in memoria condivisa
+    sincronizza
+    per ogni j del blocco:
+        a ← A[i, j]                           // lettura coalescente: A per colonne
+        per t < W: s[t] ← s[t] + a · Xs[j, t]
+    sincronizza
+Y[i, t0..t0+W) ← s
+\end{lstlisting}
+
+\subsection{Quanti thread per blocco}
+
+Un blocco di thread gira su un solo multiprocessore, e la scheda ne ha 48. Con 256 thread per blocco una matrice da 4096 righe forma solo 16 blocchi, e 32 multiprocessori restano fermi: misurando, il tempo dipendeva dal multiprocessore più carico. G3 sceglie quindi il numero di thread $T$ in modo che i blocchi siano un multiplo delle unità $U$ lette dalla scheda:
+\[
+T = \max\left(64,\ \left\lceil \frac{R}{U\,c}\right\rceil\right), \qquad c = \left\lceil \frac{R}{512\,U}\right\rceil,
+\]
+dove $R$ sono le righe locali e $c$ il numero di blocchi per unità, scelto perché $T$ non superi 512. Il minimo di 64 evita blocchi più piccoli di due warp.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{roofline_gpu}
+\caption{Roofline della Quadro RTX 5000. G1, G2 e G3 con 256 thread per blocco a $4096\times4096$; G3 con la sua regola dei blocchi a $6000\times6000$.}
+\label{fig:roofline-gpu}
+\end{figure}
+
+La figura~\ref{fig:roofline-gpu} mostra l'effetto di ogni passo a $4096\times4096$: la coalescenza porta da circa 40 a circa 100 \gflops, la memoria condivisa e i registri a 115, la regola dei blocchi a 229--258. A $6000\times6000$ G3 fa da 269 \gflops{} a $k=3$, l'89\% del limite di memoria, a 324 a $k=32$, sopra il picco misurato da \code{gpu\_bench}: quel picco è quindi una stima per difetto. Il picco teorico in doppia precisione, con 48 multiprocessori da 2 unità FP64 a 1,815 GHz, è circa 348 \gflops: G3 ne fa il 93\%. La regola sceglie numeri di thread che non sono multipli di 32 (86 con 4096 righe), quindi l'ultimo warp di ogni blocco è incompleto; arrotondarli è un'idea non provata.
+
+\subsection{Un calo a 8192 non spiegato}
+
+A $8192\times8192$ G3 rende meno delle taglie vicine: 249--266 \gflops{} contro 278--314 a $8200\times8200$. Una sola riga vuota aggiunta a ogni colonna della copia di $A$ (\code{CP\_GPU\_PAD}) recupera fino al 19\% con lo stesso calcolo e lo stesso risultato. L'ipotesi che dipenda solo dalla distanza fra le colonne è stata smentita: $8000\times8192$, che accede alle colonne esattamente come $8000\times8000$, rallenta lo stesso. Il calo sembra lo stesso ``stato lento'' che a volte compare anche alle altre taglie, ma non è dimostrato, e sul server mancano gli strumenti per leggere i contatori della scheda. Il default di G3 resta senza righe vuote, e tutti i valori della GPU riportati nella relazione sono senza.

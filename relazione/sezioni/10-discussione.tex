@@ -1,0 +1,30 @@
+\section{Discussione e limiti}\label{sec:limiti}
+
+\subsection{Modello e misure}
+
+Il modello roofline ha previsto correttamente la forma di quasi ogni risultato: il limite di memoria per $k$ piccolo, la superiorità della GPU a $k=3$ e della CPU a $k=32$, la scalabilità che si ferma con la banda di un socket e riprende con il secondo. Il modello dei dati scambiati ha scelto, fra le griglie di 20 processi, la migliore in tutte le serie, pur ignorando latenza e forma dei blocchi. Dove il modello dà solo un tetto, a $k=32$ sulla CPU, il programma ne resta al 70--73\%, ma sopra la libreria di riferimento.
+
+Gli scostamenti hanno sempre avuto una spiegazione verificata, non solo plausibile: i miss della L2 contati prima e dopo i blocchi di colonne; le pagine di $A$ lette nodo per nodo; i tempi per fase delle griglie; la copia di $Y$ misurata nella stessa campagna con e senza. Le eccezioni, che restano ipotesi, sono dichiarate qui sotto.
+
+\subsection{Limiti delle misure}
+
+\paragraph{Le matrici alte più grandi su un processo da 20 thread.} Nelle ultime campagne le forme $36000\times12000$ e $49152\times16384$ (3,2 e 6 GiB), con un processo da 20 thread, hanno dato lanci lenti a caso: fino a un terzo più lenti, a un secondo di distanza l'uno dall'altro, con la stessa configurazione. Ho escluso, misurandoli durante le prove, la memoria libera insufficiente (oltre 10 GiB per nodo), una distribuzione sbagliata di $A$ fra i nodi (metà per nodo in ogni campione), il recupero di memoria da parte del sistema, lo swap e i processi di altri utenti. Ho escluso anche il mio codice: un confronto diretto fra il percorso con e senza scrittura diretta di $Y$, alternati nella stessa campagna, ha dato lanci lenti, cioè sotto il 90\% del migliore della stessa configurazione, con la stessa frequenza nei due percorsi (10 e 11 su 54). Sulla forma da 6 GiB tutti i lanci dei due percorsi erano rallentati: il percorso vecchio, cioè il codice del 10 novembre, faceva 308 \gflops{} invece dei 403,5 misurati allora. È lo stato della macchina in quei giorni, con oltre 40 GiB di cache dei file di altri utenti, ma la causa precisa non è individuata: l'unico segnale anomalo, molte pagine grandi negate dal sistema, compare anche in configurazioni che vanno a piena velocità. Con 20 processi la stessa forma è uscita a piena velocità. Per la forma $49152\times16384$ con un processo da 20 thread la figura~\ref{fig:sizes} riporta quindi i valori del 10 novembre, misurati con il percorso precedente, che a quella taglia differisce di pochi punti percentuali.
+
+\paragraph{Variabilità su un core.} Le stesse configurazioni su un core variano fino all'8\% fra campagne in giorni diversi, contro l'1--3\% del nodo intero. I valori su un core vanno letti con questa tolleranza.
+
+\paragraph{Due stati della GPU.} A parità di configurazione la GPU dà a volte due livelli di velocità, fino al 15--17\% di distanza fra due passate della stessa campagna; a $8192\times8192$ il livello lento è quasi sempre attivo. La causa non è misurata, perché sul server non sono accessibili gli strumenti della scheda.
+
+\paragraph{Frequenza.} La frequenza della CPU non è stata misurata direttamente: è dedotta dai picchi misurati, circa 2,9 GHz con un thread e 2,3 GHz con 20.
+
+\subsection{Limiti del progetto}
+
+\begin{itemize}
+  \item \textbf{$k$ grande.} Il programma è corretto per ogni $k$, ma i suoi kernel sono costruiti per poche colonne di $X$: oltre qualche centinaio di colonne una \code{dgemm} è più veloce.
+  \item \textbf{La regola del kernel} è tarata su pochi valori di $N$, quasi tutti potenze di due; a $N=6000$ con $k$ multiplo di 4 sceglie un kernel più lento dell'8--13\%.
+  \item \textbf{Un solo nodo.} Il server ha un nodo con due socket: le comunicazioni MPI passano per la memoria condivisa. Su più nodi collegati da una rete il peso delle collettive crescerebbe e il modello dei dati scambiati conterebbe di più.
+  \item \textbf{La GPU è uno studio a sé}: un processo per scheda, non integrata nella scelta automatica.
+\end{itemize}
+
+\subsection{Cosa si potrebbe fare ancora}
+
+Per $k=32$ resta il 27--30\% fra il programma e il limite di memoria. Due idee plausibili, non provate: caricare il pannello successivo di $A$ mentre si calcola sul corrente, e usare i 32 registri vettoriali di AVX-512 alla larghezza di 256 bit per tenere 24 accumulatori invece di 12, così da rileggere i pannelli la metà delle volte. Non le ho provate perché il confronto con OpenBLAS non indicava margine raggiunto da una libreria, e ogni modifica dei kernel avrebbe richiesto di rifare le misure finali. Per $k$ di qualche centinaio servirebbe dividere in blocchi anche $k$; sulla GPU, arrotondare i thread per blocco a un multiplo di 32.

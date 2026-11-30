@@ -1,0 +1,5 @@
+\section{Conclusioni}
+
+Il programma calcola $Y\leftarrow AX$ su una griglia bidimensionale di processi MPI scelta dall'utente o, in mancanza, da un modello dei dati scambiati, con $k$ e dimensioni qualsiasi, e ne verifica il risultato a ogni esecuzione. Sul server di dipartimento legge $A$ alla banda misurata della memoria per $k$ fino a 8, arriva all'89--93\% del limite a $k=20$ e a 399--414 \gflops{} a $k=32$; ai $k$ della specifica è più veloce della \code{dgemm} di OpenBLAS. Sulla GPU il kernel G3 lavora al limite della scheda e batte cuBLAS nelle sue forme migliori, tranne un caso.
+
+Il risultato più utile non è un singolo numero, ma il fatto che ogni numero si spiega: banda e picco misurati danno un tetto, il codice arriva al tetto dove il tetto è la memoria, e dove non ci arriva si sa perché. Lo stesso modo di lavorare, una modifica per volta, misurata contro la precedente e con i controlli numerici attivi, ha permesso anche di riconoscere quando un rallentamento era della macchina e non del codice.

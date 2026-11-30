@@ -1,0 +1,37 @@
+\section{Struttura del codice}\label{sec:codice}
+
+Il codice è in C11, con CUDA per la parte GPU; si compila sul server con \code{make}, e con \code{make CUDA=1} per includere i kernel GPU. Non usa librerie esterne oltre a MPI e OpenMP; OpenBLAS (\code{make BLAS=openblas}) e, per la GPU, cuBLAS servono solo come termine di confronto.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{3.6cm}p{10.4cm}}
+\toprule
+File & Ruolo \\
+\midrule
+\code{src/common.[ch]} & Generatori dei dati, partizione in blocchi, allocazione allineata, validazione, scelta della griglia. \\
+\code{src/dist2d.[ch]} & Il prodotto distribuito: crea la griglia e i comunicatori, prepara il kernel, esegue Bcast, kernel e Reduce. Funzioni per distribuire matrici globali e raccogliere $Y$. \\
+\code{src/kernels.[ch]} & Tabella dei kernel locali, lettura delle opzioni, regola automatica. \\
+\code{src/kernel\_omp.c} & K1, il kernel di partenza con OpenMP. \\
+\code{src/kernel\_blocked.c} & K2 e K3, blocchi di registri con AVX2 e FMA, e blocchi di colonne per la cache. \\
+\code{src/kernel\_cuda.cu} & G1, G2, G3 e i riferimenti cuBLAS. \\
+\code{src/kernel\_blas.c} & I riferimenti con la \code{dgemm} di OpenBLAS, nelle due forme della sezione~\ref{sec:librerie}. \\
+\code{src/kernel\_serial.c}, \code{serial.c} & Il prodotto seriale minimale e il suo programma. \\
+\code{src/mpi2d\_omp.c} & Il programma di misura: argomenti, dati, tempi, validazione, stampa. \\
+\code{src/kernel\_bench.c} & Un solo processo senza MPI, per confrontare i kernel locali. \\
+\code{src/machine\_bench.c}, \code{gpu\_bench.cu} & Limiti della macchina. \\
+\code{tests/} & Test unitari in C e confronto diretto con il seriale. \\
+\code{scripts/} & Suite di correttezza (\code{check.py}) e strumento di misura (\code{bench.py}). \\
+\code{dati/} & Misure delle campagne finali in CSV e script dei grafici. \\
+\bottomrule
+\end{tabular}
+\caption{Moduli principali.}
+\end{table}
+
+\paragraph{Un'interfaccia per tutti i kernel.} Ogni kernel locale è una struttura con quattro funzioni: \code{prepare}, fuori dal tempo misurato, che può copiare e riorganizzare $A$; \code{run}, il prodotto misurato; \code{release}, che libera la memoria; \code{transfer\_s}, che restituisce il tempo delle copie della GPU. La stessa interfaccia serve i kernel CPU, quelli GPU e i riferimenti di libreria, quindi il codice distribuito non sa quale kernel sta usando. Per la GPU \code{run} misura a parte il tempo delle copie di $X$ e $Y$, che la specifica esclude dalla misura; il programma lo sottrae e lo riporta separato.
+
+\paragraph{Preprocessing.} Rientrano nel preprocessing, fuori dal tempo: la generazione dei dati, la riorganizzazione di $A$ in pannelli per K3 o la copia sulla scheda per la GPU, la scelta della griglia e dei blocchi. Il costo si ripaga in pochi prodotti: con un processo da 20 thread la copia di $A$ in pannelli dura da 135 a 420 ms sulle matrici da 2 a 6 GiB, cioè da 2 a 5 prodotti; la preparazione per la GPU, con la copia sulla scheda, dura da 0,4 a 1,8 s, cioè da 60 a 1000 prodotti. Per la GPU conviene quindi solo se $A$ resta la stessa per molte chiamate, come in un metodo iterativo. Durante la copia in pannelli $A$ occupa il doppio della memoria. Il modulo \code{dist2d} offre anche la distribuzione di matrici globali da un processo agli altri e la raccolta di $Y$, usate dal test di confronto con il seriale.
+
+\paragraph{Dati riproducibili.} Ogni elemento di $A$ e di $X$ è una funzione degli indici globali e di un seme, tramite una funzione di hash (SplitMix64): non dipende da quale processo lo genera né dall'ordine. Lo stesso problema dà quindi gli stessi dati con qualsiasi griglia, e ogni processo genera solo il suo blocco. Ci sono quattro famiglie di dati: quella della prima versione del programma, pseudocasuale, tutta zero e con cancellazione numerica.
+
+\paragraph{Configurazione.} Il programma si usa come \code{mpi2d\_omp M N k ripetizioni [Pr Pc]}. Senza griglia sceglie quella del modello; senza altre indicazioni sceglie kernel e blocchi da solo. Le variabili d'ambiente \code{CP\_KERNEL}, \code{CP\_JBLOCK} e simili servono a misurare le alternative e sono controllate: un valore non valido ferma il programma con un messaggio, invece di essere ignorato. Ogni esecuzione stampa ciò che ha usato davvero (kernel, blocchi, griglia, percorso di $Y$, quanta memoria del processo sta su ciascun nodo NUMA), e gli strumenti di misura confrontano queste righe con ciò che avevano chiesto.

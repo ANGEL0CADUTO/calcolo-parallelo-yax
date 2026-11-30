@@ -1,0 +1,45 @@
+\section{Piattaforma}\label{sec:piattaforma}
+
+Tutte le misure sono state raccolte sul server di dipartimento \code{calcpar}.
+
+\begin{itemize}
+  \item \textbf{CPU:} due Intel Xeon Silver 4210 (Cascade Lake), 10 core ciascuno, 20 core in tutto; l'hyper-threading è attivo ma il programma usa un thread per core. Ogni core ha 1 MiB di cache L2; ogni socket 13,75 MiB di L3 condivisa. Le unità vettoriali supportano AVX2, FMA e AVX-512.
+  \item \textbf{Memoria:} 62 GiB in due nodi NUMA, uno per socket. Un thread che legge memoria dell'altro nodo passa per il collegamento fra i socket.
+  \item \textbf{GPU:} NVIDIA Quadro RTX 5000 (Turing), 48 multiprocessori.
+  \item \textbf{Software:} GCC 14.3.0, Open MPI 5.0.9, CUDA 13.0, OpenBLAS 0.3.29 (versione OpenMP) come riferimento.
+\end{itemize}
+
+\subsection{Limiti misurati}
+
+Per costruire il modello delle prestazioni servono la banda della memoria e il picco di calcolo. Sul server non sono disponibili strumenti come likwid funzionanti, quindi li ho misurati con un piccolo programma scritto apposta, \code{machine\_bench}, compilato con gli stessi flag del progetto. I test verificano numericamente il risultato e controllano con \code{move\_pages}, su un campione di pagine di ogni thread, che i dati stiano sul nodo NUMA del thread che li usa.
+
+\begin{itemize}
+  \item \code{read} somma un array, solo lettura: è l'accesso che il kernel fa su $A$.
+  \item \code{triad} calcola $a = b + s\cdot c$, come STREAM.
+  \item \code{peak256} esegue 12 catene indipendenti di FMA a 256 bit per thread, con i dati nei registri: è il tetto del calcolo.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lr}
+\toprule
+Misura & Valore \\
+\midrule
+Lettura, un socket (10 thread, 1 GiB) & 35,3 GB/s \\
+Lettura, nodo intero (20 thread, 2 GiB) & 71,0 GB/s \\
+Triad, nodo intero (24 byte per elemento, come STREAM) & 42,6 GB/s \\
+Picco FP64, nodo intero, FMA a 256 bit & 729,4 \gflops{} \\
+Picco per thread con 20 thread attivi & 36,5 \gflops{} \\
+Picco con un solo thread attivo & 45,8 \gflops{} \\
+\midrule
+GPU: lettura & 404 GB/s \\
+GPU: picco FP64 & 310 \gflops{} \\
+\bottomrule
+\end{tabular}
+\caption{Limiti della macchina misurati con \code{machine\_bench} e \code{gpu\_bench} (mediane). I valori della CPU sono quelli dell'ultima campagna e sono usati in tutta la relazione, tranne il picco con un solo thread, misurato in una campagna precedente (7 novembre). Triad conta 24 byte per elemento come STREAM, senza la lettura che il processore fa prima di ogni scrittura: per questo è più basso della lettura.}
+\label{tab:limiti}
+\end{table}
+
+Il picco per thread, 36,5 \gflops, diviso per i 16 flop per ciclo di due unità FMA a 256 bit, indica una frequenza effettiva di circa 2,3 GHz con tutti i core attivi; con un solo thread il picco di 45,8 \gflops{} corrisponde a circa 2,9 GHz. Con istruzioni a 512 bit lo stesso test rende meno: 237,6 \gflops{} su 10 core contro 364 a 256 bit, coerente con una sola unità a 512 bit per core e una frequenza più bassa. Per questo i miei kernel usano vettori a 256 bit.
+
+La banda di un nodo intero è il doppio di quella di un socket solo se ogni thread legge memoria del proprio nodo. Con le pagine tutte su un nodo la lettura a 20 thread si dimezza: è il motivo per cui il programma cura dove finisce $A$ (sezione~\ref{sec:numa}).

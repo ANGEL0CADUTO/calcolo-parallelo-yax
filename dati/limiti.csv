@@ -1,0 +1,6 @@
+dispositivo,grandezza,valore,campagna
+cpu,lettura_nodo_GBps,70.9749,v19b
+cpu,lettura_socket_GBps,35.2705,v19b
+cpu,picco_nodo_GFLOPS,729.3859,v19b
+gpu,lettura_GBps,403.8711,v17
+gpu,picco_GFLOPS,310.2075,v17

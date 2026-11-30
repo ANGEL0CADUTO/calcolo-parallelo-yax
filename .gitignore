@@ -1,0 +1,32 @@
+# binari e oggetti
+build/
+serial
+mpi2d_omp
+kernel_bench
+dist_vs_serial
+machine_bench
+gpu_bench
+*.o
+
+# risultati delle misure locali
+results/
+
+# Python
+__pycache__/
+*.pyc
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.nav
+*.snm
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# chiavi
+*.pem
+id_*
+*.vrb
