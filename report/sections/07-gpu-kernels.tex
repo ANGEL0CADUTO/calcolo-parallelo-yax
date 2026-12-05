@@ -1,0 +1,47 @@
+\section{Local kernels on the GPU}\label{sec:gpu}
+
+The assignment allows OpenMP or CUDA for the local computation. The kernel delivered is the OpenMP one; the GPU is an additional study, built behind the same interface as the CPU kernels and compiled only with \code{make CUDA=1}. The roofline model holds here too: with 404 GB/s and 310 \gflops{} measured, the card is limited by memory up to $k = 4\cdot310/404 \approx 3$ and by computation beyond. Its memory limit at $k=3$, 303 \gflops, is more than five times that of the CPU; its double-precision peak is less than half.
+
+\paragraph{Transfers.} \code{prepare} copies $A$ to the card once, outside the measured time. At each invocation \code{run} copies $X$ to the card and brings $Y$ back: these copies are measured separately with their own timer and removed from the main time, as the assignment asks. Section~\ref{sec:gpu-results} also reports the ratio with the CPU that would result from including them.
+
+\subsection{Three variants}
+
+\begin{itemize}
+  \item \textbf{G1}: one thread per row of $Y$, $A$ by rows as on the CPU. Neighbouring threads read elements of $A$ that are $N$ positions apart: each access to the memory of the card serves a single thread.
+  \item \textbf{G2}: the same loops with a copy of $A$ by columns. Neighbouring threads read neighbouring values, and one access serves the 32 threads of a warp (\emph{coalescing}).
+  \item \textbf{G3}: $A$ by columns; $X$ loaded into shared memory in blocks of 128 rows, read by all the threads of the block; up to 32 accumulators per thread in registers, one pass for each group of 32 columns of $Y$.
+\end{itemize}
+
+\begin{lstlisting}
+// G3: thread i, group of columns of Y [t0, t0+W), W ≤ 32
+s[0..W) ← 0
+for each block of 128 columns of A:
+    the block of threads copies X[block, t0..t0+W) into shared memory
+    synchronise
+    for each j of the block:
+        a ← A[i, j]                           // coalesced read: A by columns
+        for t < W: s[t] ← s[t] + a · Xs[j, t]
+    synchronise
+Y[i, t0..t0+W) ← s
+\end{lstlisting}
+
+\subsection{How many threads per block}
+
+A block of threads runs on a single multiprocessor, and the card has 48. With 256 threads per block a matrix of 4096 rows forms only 16 blocks, and 32 multiprocessors stay idle: in the measurements, the time depended on the most loaded multiprocessor. G3 therefore chooses the number of threads $T$ so that the blocks are a multiple of the units $U$ read from the card:
+\[
+T = \max\left(64,\ \left\lceil \frac{R}{U\,c}\right\rceil\right), \qquad c = \left\lceil \frac{R}{512\,U}\right\rceil,
+\]
+where $R$ is the number of local rows and $c$ the number of blocks per unit, chosen so that $T$ does not exceed 512. The minimum of 64 avoids blocks smaller than two warps.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{roofline_gpu}
+\caption{Roofline of the Quadro RTX 5000. G1, G2 and G3 with 256 threads per block at $4096\times4096$; G3 with its own block rule at $6000\times6000$.}
+\label{fig:roofline-gpu}
+\end{figure}
+
+Figure~\ref{fig:roofline-gpu} shows the effect of each step at $4096\times4096$: coalescing goes from about 40 to about 100 \gflops, shared memory and registers to 115, the block rule to 229--258. At $6000\times6000$ G3 goes from 269 \gflops{} at $k=3$, 89\% of the memory limit, to 324 at $k=32$, above the peak measured by \code{gpu\_bench}: that peak is therefore an underestimate. The theoretical double-precision peak, with 48 multiprocessors of 2 FP64 units at 1.815 GHz, is about 348 \gflops: G3 reaches 93\% of it. The rule chooses numbers of threads that are not multiples of 32 (86 with 4096 rows), so the last warp of each block is incomplete; rounding them is an idea that was not tried.
+
+\subsection{An unexplained drop at 8192}
+
+At $8192\times8192$ G3 is slower than at nearby sizes: 249--266 \gflops{} against 278--314 at $8200\times8200$. A single empty row added to each column of the copy of $A$ (\code{CP\_GPU\_PAD}) recovers up to 19\% with the same computation and the same result. The hypothesis that it depends only on the distance between the columns was disproved: $8000\times8192$, which accesses the columns exactly like $8000\times8000$, slows down all the same. The drop looks like the same ``slow state'' that sometimes appears at other sizes too, but this is not proved, and the server lacks the tools to read the counters of the card. The default of G3 has no empty rows, and all the GPU values in this report are without them.

@@ -1,0 +1,27 @@
+\section{Performance model}\label{sec:model}
+
+The product performs $2MNk$ floating-point operations. It must read $A$ at least once, $8MN$ bytes in double precision, plus $X$ and $Y$, which for small $k$ are negligible compared with $A$ ($8Nk$ and $8Mk$ bytes). The arithmetic intensity, operations per byte read from memory, is therefore
+\[
+I = \frac{2MNk}{8MN} = \frac{k}{4}\ \text{flop/byte}.
+\]
+According to the roofline model, performance cannot exceed either the computing peak $P$ or the bandwidth $B$ multiplied by the intensity:
+\[
+\text{\gflops} \le \min\left(P,\ B\cdot\frac{k}{4}\right).
+\]
+With the measured values of the node, $B = 71.0$ GB/s and $P = 729.4$ \gflops, the two lines meet at $k = 4P/B \approx 41$. \textbf{All the values of $k$ in the assignment are therefore in the memory-bound region}: the limits are 53, 106, 142, 355 and 568 \gflops{} for $k=3$, 6, 8, 20 and 32.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\textwidth]{roofline_cpu}
+\caption{Roofline of the node with the measured values of the program: one process of 20 threads, matrices whose smaller side is 6000 or more. The dot is the median, the bar goes from the minimum to the maximum over the configurations.}
+\label{fig:roofline}
+\end{figure}
+
+\paragraph{What the model predicts, and what it does not.}
+\begin{itemize}
+  \item For $k$ up to 8 a well-written kernel must get close to the bandwidth: each element of $A$ has to be read only once and there is little to compute. There is no room beyond the limit, except where $A$ fits in the caches.
+  \item For large $k$ the memory limit gets close to the peak, and the details of the kernel become decisive: how many accumulators fit in the registers, how many times $Y$ is read again, whether $X$ stays in cache. Here the model only gives a ceiling.
+  \item The model counts only $A$. If $X$ falls out of the cache and has to be read again for every group of rows of $A$, the real traffic grows and the limit drops: this is what the column blocks of section~\ref{sec:blocks} avoid.
+\end{itemize}
+
+Figure~\ref{fig:roofline} anticipates the result: for $k=3$, 6 and 8 the dots are on the bandwidth line, for $k=20$ slightly below, for $k=32$ at 70--73\% of the limit. The following sections explain how the program gets there.

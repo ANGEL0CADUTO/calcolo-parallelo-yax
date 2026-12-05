@@ -1,0 +1,5 @@
+\section{Conclusions}
+
+The program computes $Y\leftarrow AX$ on a two-dimensional grid of MPI processes chosen by the user or, failing that, by a model of the data moved, with any $k$ and any size, and checks the result at every run. On the department server it reads $A$ at the measured memory bandwidth for $k$ up to 8, reaches 89--93\% of the limit at $k=20$ and 399--414 \gflops{} at $k=32$; for the values of $k$ in the assignment it is faster than the OpenBLAS \code{dgemm}. On the GPU the kernel G3 works at the limit of the card and beats cuBLAS in its best forms, except in one case.
+
+The most useful result is not a single number, but the fact that every number can be explained: measured bandwidth and peak give a ceiling, the code reaches the ceiling where the ceiling is memory, and where it does not, the reason is known. The same way of working, one change at a time, measured against the previous one and with the numerical checks active, also made it possible to recognise when a slowdown came from the machine and not from the code.

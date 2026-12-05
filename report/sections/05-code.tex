@@ -1,0 +1,37 @@
+\section{Code structure}\label{sec:code}
+
+The code is written in C11, with CUDA for the GPU part; it is built on the server with \code{make}, and with \code{make CUDA=1} to include the GPU kernels. It uses no external libraries besides MPI and OpenMP; OpenBLAS (\code{make BLAS=openblas}) and, for the GPU, cuBLAS are only terms of comparison.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{p{3.6cm}p{10.4cm}}
+\toprule
+File & Role \\
+\midrule
+\code{src/common.[ch]} & Data generators, block partition, aligned allocation, validation, choice of the grid. \\
+\code{src/dist2d.[ch]} & The distributed product: creates the grid and the communicators, prepares the kernel, runs Bcast, kernel and Reduce. Functions to distribute global matrices and gather $Y$. \\
+\code{src/kernels.[ch]} & Table of the local kernels, parsing of the options, automatic rule. \\
+\code{src/kernel\_omp.c} & K1, the initial OpenMP kernel. \\
+\code{src/kernel\_blocked.c} & K2 and K3, register blocks with AVX2 and FMA, and column blocks for the cache. \\
+\code{src/kernel\_cuda.cu} & G1, G2, G3 and the cuBLAS references. \\
+\code{src/kernel\_blas.c} & The references with the OpenBLAS \code{dgemm}, in the two forms of section~\ref{sec:libraries}. \\
+\code{src/kernel\_serial.c}, \code{serial.c} & The minimal serial product and its program. \\
+\code{src/mpi2d\_omp.c} & The measurement program: arguments, data, timing, validation, output. \\
+\code{src/kernel\_bench.c} & A single process without MPI, to compare the local kernels. \\
+\code{src/machine\_bench.c}, \code{gpu\_bench.cu} & Limits of the machine. \\
+\code{tests/} & Unit tests in C and direct comparison with the serial code. \\
+\code{scripts/} & Correctness suite (\code{check.py}) and measurement tool (\code{bench.py}). \\
+\code{data/} & Measurements of the final campaigns in CSV and plotting script. \\
+\bottomrule
+\end{tabular}
+\caption{Main modules.}
+\end{table}
+
+\paragraph{One interface for all the kernels.} Each local kernel is a structure with four functions: \code{prepare}, outside the measured time, which may copy and rearrange $A$; \code{run}, the measured product; \code{release}, which frees the memory; \code{transfer\_s}, which returns the time of the GPU copies. The same interface serves the CPU kernels, the GPU kernels and the library references, so the distributed code does not know which kernel it is using. For the GPU, \code{run} measures separately the time of the copies of $X$ and $Y$, which the assignment excludes from the measurement; the program subtracts it and reports it on its own.
+
+\paragraph{Preprocessing.} The following belong to the preprocessing, outside the measured time: generating the data, rearranging $A$ into panels for K3 or copying it to the card for the GPU, choosing the grid and the blocks. The cost is repaid in a few products: with one process of 20 threads, copying $A$ into panels takes 135 to 420 ms on matrices of 2 to 6 GiB, that is, 2 to 5 products; the preparation for the GPU, including the copy to the card, takes 0.4 to 1.8 s, that is, 60 to 1000 products. The GPU therefore pays off only if $A$ stays the same for many calls, as in an iterative method. During the copy into panels $A$ takes twice the memory. The \code{dist2d} module also offers the distribution of global matrices from one process to the others and the gathering of $Y$, used by the test that compares with the serial code.
+
+\paragraph{Reproducible data.} Each element of $A$ and $X$ is a function of the global indices and a seed, through a hash function (SplitMix64): it does not depend on which process generates it or on the order. The same problem therefore gives the same data with any grid, and each process generates only its own block. There are four families of data: the one of the first version of the program, pseudorandom, all zeros, and with numerical cancellation.
+
+\paragraph{Configuration.} The program is used as \code{mpi2d\_omp M N k repetitions [Pr Pc]}. Without a grid it chooses the one of the model; without other indications it chooses kernel and blocks by itself. The environment variables \code{CP\_KERNEL}, \code{CP\_JBLOCK} and similar are there to measure the alternatives, and they are checked: an invalid value stops the program with a message, instead of being ignored. Each run prints what it actually used (kernel, blocks, grid, path of $Y$, how much memory of the process is on each NUMA node), and the measurement tools compare these lines with what they had requested.

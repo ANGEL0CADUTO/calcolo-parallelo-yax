@@ -1,0 +1,30 @@
+\section{Discussion and limits}\label{sec:limits}
+
+\subsection{Model and measurements}
+
+The roofline model correctly predicted the shape of almost every result: the memory limit for small $k$, the advantage of the GPU at $k=3$ and of the CPU at $k=32$, the scalability that stops with the bandwidth of one socket and resumes with the second. The model of the data moved chose, among the grids of 20 processes, the best one in every series, even though it ignores latency and the shape of the blocks. Where the model only gives a ceiling, at $k=32$ on the CPU, the program stays at 70--73\% of it, but above the reference library.
+
+The deviations always had an explanation that was verified, not just plausible: the L2 misses counted before and after the column blocks; the pages of $A$ read node by node; the times per phase of the grids; the copy of $Y$ measured in the same campaign with and without. The exceptions, which remain hypotheses, are stated below.
+
+\subsection{Limits of the measurements}
+
+\paragraph{The largest tall matrices on one process of 20 threads.} In the last campaigns the shapes $36000\times12000$ and $49152\times16384$ (3.2 and 6 GiB), with one process of 20 threads, gave slow runs at random: up to a third slower, one second apart, with the same configuration. I ruled out, by measuring them during the tests, insufficient free memory (more than 10 GiB per node), a wrong distribution of $A$ between the nodes (half per node in every sample), memory reclaim by the system, swap and processes of other users. I also ruled out my code: a direct comparison between the paths with and without the direct writing of $Y$, alternated in the same campaign, gave slow runs, that is, below 90\% of the best of the same configuration, with the same frequency on both paths (10 and 11 out of 54). On the 6 GiB shape all the runs of both paths were slowed down: the old path, that is, the code of 10 November, reached 308 \gflops{} instead of the 403.5 measured then. It is the state of the machine in those days, with more than 40 GiB of file cache of other users, but the exact cause was not identified: the only anomalous sign, many huge pages refused by the system, also appears in configurations that run at full speed. With 20 processes the same shape ran at full speed. For the shape $49152\times16384$ with one process of 20 threads, figure~\ref{fig:sizes} therefore shows the values of 10 November, measured with the previous path, which at that size differs by a few percent.
+
+\paragraph{Variability on one core.} The same configurations on one core vary by up to 8\% between campaigns on different days, against 1--3\% for the whole node. The values on one core should be read with this tolerance.
+
+\paragraph{Two states of the GPU.} With the same configuration the GPU sometimes shows two levels of speed, up to 15--17\% apart between two passes of the same campaign; at $8192\times8192$ the slow level is almost always active. The cause was not measured, because the tools of the card are not accessible on the server.
+
+\paragraph{Frequency.} The CPU frequency was not measured directly: it is deduced from the measured peaks, about 2.9 GHz with one thread and 2.3 GHz with 20.
+
+\subsection{Limits of the project}
+
+\begin{itemize}
+  \item \textbf{Large $k$.} The program is correct for every $k$, but its kernels are built for few columns of $X$: beyond a few hundred columns a \code{dgemm} is faster.
+  \item \textbf{The kernel rule} is tuned on a few values of $N$, almost all powers of two; at $N=6000$ with $k$ multiple of 4 it chooses a kernel that is 8--13\% slower.
+  \item \textbf{A single node.} The server has one node with two sockets: MPI communication goes through shared memory. On several nodes connected by a network the weight of the collectives would grow and the model of the data moved would matter more.
+  \item \textbf{The GPU is a separate study}: one process per card, not included in the automatic choice.
+\end{itemize}
+
+\subsection{What could still be done}
+
+For $k=32$ there is still 27--30\% between the program and the memory limit. Two plausible ideas, not tried: loading the next panel of $A$ while computing on the current one, and using the 32 vector registers of AVX-512 at a width of 256 bits to hold 24 accumulators instead of 12, so as to read the panels half as many times. I did not try them because the comparison with OpenBLAS did not show any margin reached by a library, and every change to the kernels would have required repeating the final measurements. For $k$ of a few hundred, $k$ would have to be split into blocks too; on the GPU, the threads per block should be rounded to a multiple of 32.

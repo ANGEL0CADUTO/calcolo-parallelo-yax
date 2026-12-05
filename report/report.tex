@@ -1,0 +1,55 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[section]{placeins}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\definecolor{commentgray}{HTML}{52514e}
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,
+  commentstyle=\color{commentgray}\itshape,frame=single,rulecolor=\color{commentgray!40},
+  xleftmargin=1em,framexleftmargin=0.6em,literate={×}{{$\times$}}1 {←}{{$\leftarrow$}}1 {→}{{$\to$}}1 {·}{{$\cdot$}}1 {≤}{{$\le$}}1}
+\newcommand{\gflops}{GFLOPS}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Dense matrix times multivector\\with a two-dimensional MPI grid, OpenMP and CUDA}
+\author{Angelo Romano \\ student ID 0365634 \\[1ex] Parallel Computing Systems and Applications\\ University of Rome Tor Vergata}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent This project computes the product $Y \leftarrow AX$, where $A$ is a dense $M\times N$ matrix and $X$ an $N\times k$ multivector. $A$ is distributed over a two-dimensional grid of MPI processes and the local computation is parallelised with OpenMP; a separate study moves the local computation to the GPU with CUDA. Performance is analysed with a roofline model built on the bandwidth and peak measured on the department server. With one process of 20 threads the program runs at 97 to 105\% of the memory limit for $k\le 8$ and reaches 399--414 \gflops{} for $k=32$, 55--57\% of the double-precision peak. For the required values of $k$ it is 1.4 to 3.4 times faster than the OpenBLAS \code{dgemm}; among the grids of 20 processes, the one chosen by a model of the data moved is the best, or within 0.2\% of it, in every series measured.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\input{sections/01-introduction}
+\input{sections/02-platform}
+\input{sections/03-model}
+\input{sections/04-algorithm}
+\input{sections/05-code}
+\input{sections/06-cpu-kernels}
+\input{sections/07-gpu-kernels}
+\input{sections/08-method}
+\input{sections/09-results}
+\input{sections/10-discussion}
+\input{sections/11-conclusions}
+
+\appendix
+\input{sections/A-reproducibility}
+
+\end{document}

@@ -1,4 +1,4 @@
-# binari e oggetti
+# binaries and objects
 build/
 serial
 mpi2d_omp
@@ -8,7 +8,7 @@ machine_bench
 gpu_bench
 *.o
 
-# risultati delle misure locali
+# results of local measurements
 results/
 
 # Python
@@ -26,7 +26,7 @@ __pycache__/
 *.fdb_latexmk
 *.synctex.gz
 
-# chiavi
+# keys
 *.pem
 id_*
 *.vrb
