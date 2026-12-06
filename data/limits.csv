@@ -1,0 +1,6 @@
+device,quantity,value,campaign
+cpu,node_read_GBps,70.9749,v19b
+cpu,socket_read_GBps,35.2705,v19b
+cpu,node_peak_GFLOPS,729.3859,v19b
+gpu,read_GBps,403.8711,v17
+gpu,peak_GFLOPS,310.2075,v17

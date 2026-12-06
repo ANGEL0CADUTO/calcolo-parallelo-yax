@@ -1,0 +1,44 @@
+\section{Reproducibility}\label{app:reproducibility}
+
+\subsection{Building and running}
+
+On the server, with the modules \code{gnu/14.3.0}, \code{openmpi/5.0.9} and, for the GPU, \code{cuda/13.0}:
+
+\begin{lstlisting}
+make -j2 all unit machine_bench          # CPU programs and unit tests
+make -j2 CUDA=1 all unit gpu_bench       # GPU kernels too
+python3 scripts/check.py [--cuda]        # correctness suite
+
+export OMP_PLACES=cores OMP_PROC_BIND=close
+# one process of 20 threads
+OMP_NUM_THREADS=20 mpirun -np 1 --bind-to none ./mpi2d_omp 8192 8192 32 100
+# 20 processes, grid chosen by the model or given
+OMP_NUM_THREADS=1 mpirun -np 20 --bind-to core ./mpi2d_omp 8192 8192 32 100
+OMP_NUM_THREADS=1 mpirun -np 20 --bind-to core ./mpi2d_omp 8192 8192 32 100 4 5
+\end{lstlisting}
+
+The program prints one line with the average time, the \gflops, the outcome of the validation, and the kernel, grid and blocks actually used. The variables \code{CP\_DATA} and \code{CP\_SEED} choose the family of data and the seed; \code{CP\_KERNEL}, \code{CP\_JBLOCK}, \code{CP\_INIT}, \code{CP\_REDUCE}, \code{CP\_PHASE\_TIMING} and \code{CP\_GPU\_BLOCK} are there to measure the alternatives.
+
+The campaigns are run with \code{scripts/bench.py --preset NAME --run}, which calibrates, alternates the samples, and saves every log and a manifest with commands, environment and hashes of the sources. Every sample of the final campaigns is in \code{data/measurements.csv}, the measured limits of the machine in \code{data/limits.csv}; \code{data/plots.py} regenerates all the figures of the report from these files.
+
+\subsection{Where each value comes from}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{llp{8.2cm}}
+\toprule
+Campaign & Date & Used for \\
+\midrule
+v19 & 19 November & one core; where $A$ ends up; strong scaling; grids and times per phase; GPU against CPU; OpenBLAS with large $k$; second measurement of cuBLAS \\
+v19b & 19 November & limits of the CPU; all shapes and sizes; weak scaling (the most recent configuration that agrees with the previous ones within 3\%, otherwise v19, otherwise v15b) \\
+v19c & 19 November & path with and without direct writing of $Y$ on the large tall matrices (nine samples) \\
+v18 & 18 November & gain from writing $Y$ directly; OpenBLAS for the $k$ of the assignment; first measurement of cuBLAS \\
+v17 & 10 November & limits of the GPU; G1, G2, G3; G3 on all shapes \\
+v15b, v16, v16b & 10 November & previous code: reference for the checks between campaigns; five configurations of figure~\ref{fig:sizes} \\
+\bottomrule
+\end{tabular}
+\caption{Final campaigns on the server. The earlier campaigns guided the choices (tuning of the blocks, rule of the kernels and of the threads per block on the GPU) and are kept with their logs.}
+\end{table}
+
+For each campaign the logs of every sample and every calibration were kept, together with the manifest with the exact commands, the environment (modules, compilers, topology, free memory per node), the load of the server before each block and the processes of other users seen during the measurements. Since the latter contain the names of the other users of the server, the raw logs are not published: \code{data/measurements.csv} contains every sample, with GFLOPS and times per phase; the preparation times and the times of the GPU copies quoted in the text, and the exploratory campaigns, remain in the logs. The peak with a single thread comes from the campaign of 7 November.

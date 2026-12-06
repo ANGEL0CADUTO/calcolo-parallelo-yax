@@ -1,0 +1,16 @@
+\section{Introduction}
+
+The assignment asks for a computational kernel for $Y \leftarrow AX$, where $A$ is a dense $M\times N$ matrix and $X$, $Y$ are multivectors, that is, dense matrices with few columns: $N\times k$ and $M\times k$. The code must work for a generic $k$ and be tested at least for $k = 3, 6, 8, 20, 32$; $M$ and $N$ are chosen at run time. $A$ must be distributed over a two-dimensional grid of MPI processes whose shape is chosen by the user, with parallelism inside each process through OpenMP or CUDA. Correctness must be checked against a minimal serial implementation, and performance measured on the department server, in \gflops{} $= 2MNk/T$, with $T$ the average time of one invocation, for growing $M$ and $N$ and at least three aspect ratios, including $M=N$.
+
+One property of the problem decides almost everything else: for small $k$, each element of $A$ read from memory takes part in only $2k$ operations. The product is limited not by computing power but by how fast $A$ can be read. This report therefore starts from a performance model (section~\ref{sec:model}), measured on the real machine, and compares every result with the limit the model predicts.
+
+\paragraph{Main results.}
+\begin{itemize}
+  \item On the whole node, with one process of 20 threads and matrices that do not fit in the caches, the program reaches the memory bandwidth limit for $k=3$, 6 and 8 (97 to 105\%), 89--93\% of it for $k=20$, and 399--414 \gflops{} for $k=32$ (section~\ref{sec:node}).
+  \item On one core the automatic kernel is 7 to 25 times faster than the minimal serial code; the sequence of kernels that leads there, and the reason for each step, are in section~\ref{sec:kernels}.
+  \item Among the grids of 20 processes, the one chosen automatically by a model of the data moved is the best, or within 0.2\% of it, in 9 series out of 9; the worst grid loses up to 56\%. On a single node, one process of 20 threads, which does not communicate, is up to 9\% faster (section~\ref{sec:grids}).
+  \item The GPU, a Quadro RTX 5000, works at its memory limit for small $k$ and beats the CPU by up to 4.8 times at $k=3$; for $k\ge 20$ the CPU wins, as it has more than twice the double-precision peak (section~\ref{sec:gpu-results}).
+  \item For the values of $k$ in the assignment the program beats the best form of the OpenBLAS \code{dgemm} by 1.4 to 3.4 times, and the GPU kernel G3 beats the best form of cuBLAS by 1.4 to 3.2 times, except in one case; beyond a few hundred columns of $X$ the libraries are ahead again (section~\ref{sec:libraries}).
+\end{itemize}
+
+\paragraph{Method.} Each optimisation started from a measured limit of the previous version and was adopted only after a repeatable comparison on the server. All measurements are recomputed from the raw logs of the individual samples, each sample is validated numerically, and the correctness checks were themselves checked by deliberately inserting errors in the code (section~\ref{sec:method}). Where a measurement is not reliable the report says so, and explains what was ruled out (section~\ref{sec:limits}).

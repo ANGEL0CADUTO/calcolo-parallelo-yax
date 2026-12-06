@@ -1,0 +1,45 @@
+\section{Platform}\label{sec:platform}
+
+All measurements were taken on the department server \code{calcpar}.
+
+\begin{itemize}
+  \item \textbf{CPU:} two Intel Xeon Silver 4210 (Cascade Lake), 10 cores each, 20 cores in total; hyper-threading is enabled but the program uses one thread per core. Each core has 1 MiB of L2 cache; each socket has 13.75 MiB of shared L3. The vector units support AVX2, FMA and AVX-512.
+  \item \textbf{Memory:} 62 GiB in two NUMA nodes, one per socket. A thread reading memory of the other node goes through the link between the sockets.
+  \item \textbf{GPU:} NVIDIA Quadro RTX 5000 (Turing), 48 multiprocessors.
+  \item \textbf{Software:} GCC 14.3.0, Open MPI 5.0.9, CUDA 13.0, OpenBLAS 0.3.29 (OpenMP version) as a reference.
+\end{itemize}
+
+\subsection{Measured limits}
+
+The performance model needs the memory bandwidth and the peak computing rate. No working tool such as likwid is available on the server, so I measured them with a small program written for the purpose, \code{machine\_bench}, compiled with the same flags as the project. The tests check the result numerically and verify with \code{move\_pages}, on a sample of the pages of each thread, that the data are on the NUMA node of the thread that uses them.
+
+\begin{itemize}
+  \item \code{read} sums an array, reading only: it is the access the kernel performs on $A$.
+  \item \code{triad} computes $a = b + s\cdot c$, like STREAM.
+  \item \code{peak256} runs 12 independent chains of 256-bit FMAs per thread, with the data in registers: it is the computing ceiling.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lr}
+\toprule
+Measurement & Value \\
+\midrule
+Read, one socket (10 threads, 1 GiB) & 35.3 GB/s \\
+Read, whole node (20 threads, 2 GiB) & 71.0 GB/s \\
+Triad, whole node (24 bytes per element, like STREAM) & 42.6 GB/s \\
+FP64 peak, whole node, 256-bit FMA & 729.4 \gflops{} \\
+Peak per thread with 20 active threads & 36.5 \gflops{} \\
+Peak with a single active thread & 45.8 \gflops{} \\
+\midrule
+GPU: read & 404 GB/s \\
+GPU: FP64 peak & 310 \gflops{} \\
+\bottomrule
+\end{tabular}
+\caption{Limits of the machine measured with \code{machine\_bench} and \code{gpu\_bench} (medians). The CPU values come from the last campaign and are used throughout the report, except the peak with a single thread, measured in an earlier campaign (7 November). Triad counts 24 bytes per element like STREAM, without the read the processor performs before each write: this is why it is lower than the read bandwidth.}
+\label{tab:limits}
+\end{table}
+
+The peak per thread, 36.5 \gflops, divided by the 16 flops per cycle of two 256-bit FMA units, gives an effective frequency of about 2.3 GHz with all cores active; with a single thread the 45.8 \gflops{} peak corresponds to about 2.9 GHz. With 512-bit instructions the same test is slower: 237.6 \gflops{} on 10 cores against 364 with 256 bits, consistent with a single 512-bit unit per core and a lower frequency. For this reason my kernels use 256-bit vectors.
+
+The bandwidth of the whole node is twice that of one socket only if each thread reads memory of its own node. With all the pages on one node the read bandwidth with 20 threads halves: this is why the program takes care of where $A$ ends up (section~\ref{sec:numa}).

@@ -1,0 +1,127 @@
+\section{Results}\label{sec:results}
+
+Unless stated otherwise, the values are medians of five samples, measured with the final code in the last campaigns (19 November). The campaigns each value comes from are listed in appendix~\ref{app:reproducibility}.
+
+\subsection{One core}
+
+The sequence of kernels on one core is in figure~\ref{fig:kernels} of section~\ref{sec:kernels}. Over all the sizes from 512 to 8192 the automatic choice is 6.6 to 46.5 times the minimal serial code; the highest ratio, at $8192\times8192$ and $k=32$, also depends on the serial code, which drops there to 0.6 \gflops{}. Between different campaigns the values on one core vary by up to 8\%: they should be read with this tolerance.
+
+\subsection{The whole node, all shapes and sizes}\label{sec:node}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{sizes}
+\caption{One process of 20 threads, for growing $A$, for the three ratios between $M$ and $N$ required. Dashed: memory limit $B\cdot k/4$ for each $k$. Vertical line: total L3 of the two sockets. Hollow circles: the five configurations taken from the campaign of 10 November (section~\ref{sec:limits}).}
+\label{fig:sizes}
+\end{figure}
+
+Figure~\ref{fig:sizes} follows the model almost to the letter. As long as $A$ fits in the caches the program exceeds the memory limit, up to 500 \gflops{} at $k=32$ and 309 at $k=3$; when $A$ leaves the L3 each curve drops and settles on its limit. The three shapes behave in the same way.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{rrrrr}
+\toprule
+$k$ & \gflops{} & \% of the memory limit & \% of the peak & vs previous version \\
+\midrule
+3  & 52--56   & 98--105 & 7--8   & +1.0\% \\
+6  & 103--109 & 97--103 & 14--15 & +1.6\% \\
+8  & 137--146 & 97--103 & 19--20 & +2.0\% \\
+20 & 315--332 & 89--93  & 43--45 & +3.3\% \\
+32 & 399--414 & 70--73  & 55--57 & +3.6\% \\
+\bottomrule
+\end{tabular}
+\caption{One process of 20 threads, all shapes whose smaller side is 6000 or more. Last column: median gain over the version without the direct writing of $Y$, from 4096 up.}
+\label{tab:node}
+\end{table}
+
+\textbf{For $k$ up to 8 the program is at the limit of the machine}: it reads $A$ at the bandwidth measured by the read test of \code{machine\_bench}. The values above 100\% drop with size, from 105\% at $6000\times6000$ (275 MiB) to 98--100\% from 1 GiB up: a consistent explanation, not measured, is the part of $A$ that stays in the caches between one repetition and the next, since L2 and L3 together hold 47.5 MiB. For $k=20$ it is 7 to 11\% short. For $k=32$ it stays 27--30\% below the memory limit: there the practical limit is the kernel, which reads each panel of $A$ from the L2 again for each group of 4 columns of $Y$ and writes $Y$ again for each block of columns. This is the case where there would still be room, but OpenBLAS does not reach it either (section~\ref{sec:libraries}).
+
+With 20 processes of one thread on the grid of the model the program reaches 0.85 to 1.00 times one process of 20 threads for sizes from 4096 up, and less for the small sizes, where communication weighs more against a short computation. The two forms of parallelism reach the same limits; one process of 20 threads pays for no collectives.
+
+\subsection{Scalability}\label{sec:scalability}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{strong}
+\caption{Strong scaling, $A$ of size $8192\times8192$: speedup and efficiency over one core, with threads (filled) and with MPI processes on the grid of the model (hollow).}
+\label{fig:strong}
+\end{figure}
+
+\paragraph{Strong.} With a fixed matrix (figure~\ref{fig:strong}) the speedup on 20 cores is 5.3, 7.6 and 14.4 for $k=3$, 8 and 32 at $8192\times8192$, and 6.1, 8.5 and 14.3 at $4096\times4096$. The shape of the curves is the one predicted by the roofline. For $k=3$ and 8 the growth stops between 4 and 10 cores, when the threads of one socket saturate its bandwidth, and resumes beyond 10, when the second socket comes in with its own memory. For $k=32$ the limit is closer to computation and the efficiency stays above 70\% with threads; with processes it drops to 62\%, because of the weight of Bcast and Reduce. The speedup at $k=3$ cannot exceed the ratio between the bandwidth of 20 cores and that of a single core: it does not indicate a flaw in the parallelism.
+
+\paragraph{Weak.} With the same work per core ($4096\times4096$ per core, figure~\ref{fig:weak}), 20 cores give 52.8, 137.6 and 413.0 \gflops{} for $k=3$, 8 and 32: 5.2, 7.2 and 14.8 times one core. Threads and processes behave in the same way.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{weak}
+\caption{Weak scaling: $4096\times4096$ per core, with threads ($M=N=4096\sqrt{p}$) and with processes (local block $4096\times4096$).}
+\label{fig:weak}
+\end{figure}
+
+\subsection{Process grids}\label{sec:grids}
+
+Twenty cores can be used in 16 ways, from one process of 20 threads to 20 processes of one thread, through all the grids in between; the only arrangements missing are those with processes of 4 threads on 5 processes, which Open MPI refuses because one process would span two sockets. Figure~\ref{fig:grids} compares them all, for the three shapes and for $k=3$, 8 and 32, with a smaller side of 4096.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{grids}
+\caption{The 16 arrangements of 20 cores: ratio to the best one of each series. Orange box: the grid of 20 processes chosen by the model $N(P_r-1)+M(P_c-1)$.}
+\label{fig:grids}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{The model chooses well.} Among the grids of 20 processes, the one chosen by the model is the best or within 0.2\% of it in 9 series out of 9: $4\times5$ for $M=N$ and $N=2M$, $10\times2$ for $M=3N$.
+  \item \textbf{A wrong grid is expensive for large $k$.} The worst one loses 5 to 8\% at $k=3$, where all the grids are close to the memory limit, and up to 56\% at $k=32$: with $M=N$, $1\times20$ reaches 166 \gflops{} against 368 for $4\times5$ ($-55\%$); with $M=3N$, 159 against 362.
+  \item \textbf{The minimum is in the predicted direction.} A tall matrix calls for many process rows, a wide one for many columns; the extreme grids $1\times20$ and $20\times1$ are among the worst in every series.
+  \item \textbf{On a single node threads stay ahead.} Among all the 16 arrangements the best one is a process of 20 threads in 8 series out of 9: it pays for neither Bcast nor Reduce. The grid of the model reaches 0.92 to 0.99 of it, and one process per socket ($2\times1$ with 10 threads) 0.91 to 0.98. Process grids are meant for using several nodes, which are not available here.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{phases}
+\caption{Times per phase of the slowest process, 20 processes, $k=32$, measured in a diagnostic loop separate from the ordinary one. Each phase is that of its own slowest process, so the sum exceeds the time of the product by 5--20\%. In orange, the grid chosen by the model.}
+\label{fig:phases}
+\end{figure}
+
+The times per phase (figure~\ref{fig:phases}) explain where time is lost. With $1\times20$ the reduction of $Y$ among 20 processes weighs more than the computation: 3.9 ms out of 6.5 at $4096\times4096$, 12.4 out of 20.2 for the tall matrix. With $20\times1$ it is the broadcast of $X$ that weighs. The grids chosen by the model balance the two phases and leave 85--93\% of the time to the kernel. Each phase is that of the slowest process in that phase, which may differ from one phase to another: this is why the stacked bars exceed the time of the product by 5--20\%, and figure~\ref{fig:grids} is the one to use for ranking the grids. The time of a collective phase also includes waiting for the slowest processes, so these values show where the product stops, not the speed of the network.
+
+\subsection{Where A ends up on the node}\label{sec:numa}
+
+With one process of 20 threads, if $A$ is written by the main thread alone, all its pages end up on the node of that thread, and half of the threads read remote memory. With K2 at $8192\times8192$ and $k=32$ writing $A$ in parallel, with the same split of the rows as the kernel, goes from 179 to 284 \gflops{} (1.59 times). K3 does not have the problem: its \code{prepare} copies $A$ into panels with the same threads that then use it, and the pages end up on the right node in both cases (400 and 398 \gflops). With two processes of 10 threads, one per socket, each one writes its own half and the problem does not arise. The program writes $A$ in parallel by default and reports, after each run, how much memory is on each node.
+
+\subsection{GPU}\label{sec:gpu-results}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{gpu_vs_cpu}
+\caption{Ratio between G3 on the GPU and one process of 20 threads on the CPU, two passes in the same campaign; the bar goes from the first pass to the second.}
+\label{fig:gpu-cpu}
+\end{figure}
+
+Figure~\ref{fig:gpu-cpu} sums up the comparison. For $k=3$ the GPU is 3.2 to 4.8 times faster: both work at their memory limit, and the card has more than five times the bandwidth. As $k$ grows the limit of the CPU rises in proportion to $k$, while the GPU is already at its computing peak: the advantage shrinks to 1.4--2.2 times for $k=8$ and reverses for $k=20$ and 32, where the CPU is ahead with a ratio between 0.61 and 0.92. This is what the roofline of the two machines predicts. Including the copies of $X$ and $Y$ the ratios drop by 5 to 11\% and the sign does not change.
+
+Two limits of these measurements are in section~\ref{sec:limits}: the GPU has two speed states for the same configuration, which make the ratio vary by up to 15\% between the passes, and the drop at 8192 described in section~\ref{sec:gpu}.
+
+\subsection{Comparison with the libraries}\label{sec:libraries}
+
+A good result against the limit of the machine should also be compared with that of a library written by experts. To be fair, each library was measured in all the forms in which it can compute the same product, and the comparison is with the best one.
+
+\paragraph{CPU: OpenBLAS.} The \code{dgemm} of OpenBLAS 0.3.29, with 20 threads, in two forms: natural, with $A$ copied by columns outside the measured time and $X$, $Y$ transposed inside it; transposed, $Y^T = X^T A^T$, without copies. For the $k$ of the assignment my program is ahead in all the 31 configurations measured: 1.8 to 3.4 times at $k=3$, 1.4 to 1.8 at $k=32$, and 1.4 to 3.0 on one core. All my samples beat all those of the library.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{cpu_library}
+\caption{My program against the best form of the OpenBLAS \code{dgemm}, $4096\times4096$, 20 threads. Up to $k=32$ campaign of 18 November, beyond that of 19 November.}
+\label{fig:cpu-library}
+\end{figure}
+
+Figure~\ref{fig:cpu-library} extends the comparison beyond the assignment, up to the square product $k=N=4096$. There the library reaches 439 \gflops, about 92\% of the peak its 512-bit instructions can give on this CPU: it is in good health. My kernel stays ahead up to $k=256$, where it reaches its maximum, 451 \gflops, and the library overtakes it between $k=256$ and $k=1024$; at $k=4096$ the library is 7.4 times faster. A consistent explanation, not verified with a profile of the library, is that \code{dgemm} copies blocks of $A$ and $X$ into contiguous areas before computing: a cost that grows as $MN$ and that, with small $k$, weighs as much as the computation itself, while my program rearranges $A$ only once, in \code{prepare} outside the measured time, because $A$ stays the same from one call to the next; the natural form of \code{dgemm} also has its copy of $A$ outside the measured time. Beyond $k=256$ my kernel collapses for a precise reason: it does not split $k$ into blocks, and the rule for the column blocks makes them narrower and narrower (11 columns at $k=4096$), so $Y$ is read and written again for each block, hundreds of times. My program is correct for every $k$, but its performance is designed for few columns of $X$.
+
+\paragraph{GPU: cuBLAS.} cuBLAS in three forms: \code{dgemm} with $k$ rows in the result, \code{dgemm} in the natural form with transpositions on the card, and one \code{dgemv} for each column of $X$ (figure~\ref{fig:gpu-library}). For $k=3$ and 8 the best form of the library is the repeated \code{dgemv}, stuck at 90--100 \gflops: it reads $A$ again for each column of $X$, so it performs a quarter of an operation per byte and cannot exceed $404/4 = 101$ \gflops, that is, it is at its limit; for $k=32$ it is \code{dgemm}, 137--180 \gflops. G3 is ahead by 1.5 to 2.8 times at $k=3$, 1.5 to 3.2 at $k=8$ and 1.4 to 1.9 at $k=32$ from 4096 up; it loses at $2048\times2048$ with $k=32$ (0.80), where the matrix is too small to fill the card with one thread per row.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{gpu_libraries}
+\caption{G3 against three ways of computing the same product with cuBLAS, $M=N$.}
+\label{fig:gpu-library}
+\end{figure}

@@ -1,0 +1,42 @@
+\section{Distributed algorithm}\label{sec:algorithm}
+
+\subsection{Data distribution}
+
+The $P = P_r\times P_c$ processes form an MPI Cartesian grid of $P_r$ rows and $P_c$ columns. The rows of $A$ are split into $P_r$ bands and the columns into $P_c$ bands, in contiguous blocks: with $M = qP_r + r$, the first $r$ bands have $q+1$ rows and the others $q$. Process $(i,j)$ owns the block $A_{ij}$ of size $m_i\times n_j$. Any size is allowed: a band can even be empty, when there are more processes than rows or columns, and the program handles it.
+
+As the assignment allows, the multivectors occupy a single row or column of the grid: $X$, split like the columns of $A$, starts on row 0; $Y$, split like the rows of $A$, ends on column 0. The block product is
+\[
+Y_i = \sum_{j=0}^{P_c-1} A_{ij} X_j .
+\]
+
+\subsection{One invocation of the product}
+
+\begin{lstlisting}
+// process (i,j); col = processes of column j, row = processes of row i
+MPI_Bcast(X_j, n_j·k, col, root = row 0)        // X_j to the whole column j
+P_ij ← A_ij · X_j                               // local kernel, OpenMP or CUDA
+MPI_Reduce(P_ij → Y_i, sum, row, root = column 0)
+\end{lstlisting}
+
+The two collectives work on separate communicators, one column and one row of the grid, created only once with \code{MPI\_Comm\_split}. All MPI calls are made by the main thread, outside the parallel regions: the program requests and checks the \code{MPI\_THREAD\_FUNNELED} level.
+
+Each measured invocation includes the broadcast, the computation and the reduction: it represents real use, where every call receives a new $X$ and needs the complete $Y$. The counts passed to MPI are checked: if a block exceeds \code{INT\_MAX} elements the program stops with a message, instead of passing a truncated integer.
+
+\paragraph{Writing $Y$ directly.} When the grid has a single column ($P_c=1$) the reduction along the row has nothing to sum, but \code{MPI\_Reduce} still copies the whole of $Y$ with a single thread, after 20 threads have just written it. In that case the kernel writes directly into $Y$ and the reduction is not called. With one process of 20 threads the reduction phase took 0.23 ms out of 3.0 at $4096\times4096$ and $k=32$; removing it is worth up to 9\% (figure~\ref{fig:copy}). No measured configuration gets worse. On the two largest tall matrices, 3.2 and 6 GiB, a direct comparison of the two paths in the same campaign gives best runs between $-1$ and $+5\%$; on the 6 GiB shape, however, both paths were slowed down by the state of the machine (section~\ref{sec:limits}). The variable \code{CP\_REDUCE=always} restores the path with the reduction, only to measure the difference.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{copy_y}
+\caption{Gain from writing $Y$ directly compared with \code{MPI\_Reduce} over a single process per row, one process of 20 threads, same campaign and alternated samples. Copying $Y$ costs as $Mk$, the product as $MN$: the gain grows with $k$ and drops with $N$ (9.2\% at $4096\times4096$, 2.2\% at $16384\times16384$ for $k=32$).}
+\label{fig:copy}
+\end{figure}
+
+\subsection{How much data moves, and which grid to choose}\label{sec:grid-model}
+
+The broadcast takes each band $X_j$, of $n_j k$ values, to the $P_r-1$ processes that do not have it: $Nk(P_r-1)$ values in total. The reduction combines the $P_c$ contributions to each band $Y_i$, $m_i k$ values, into one: $Mk(P_c-1)$ values. The total volume of one invocation is therefore
+\[
+V(P_r,P_c) = k\,\bigl[N(P_r-1) + M(P_c-1)\bigr].
+\]
+Process columns cost in proportion to $M$, process rows in proportion to $N$: a tall matrix calls for more process rows, a wide one for more columns. When the user does not give the grid, the program tries all the factorisations $P = P_r\times P_c$ and chooses the one with the smallest $V$; in a tie, the one with fewer rows. For $P = 20$ and $M=N$ it chooses $4\times5$, for $M = 3N$ it chooses $10\times2$, for $N=2M$ again $4\times5$.
+
+The model counts only the data, not the latency of the messages, the shape of the local blocks or the placement on the sockets. Section~\ref{sec:grids} compares it with all the 16 possible ways of arranging 20 cores.
